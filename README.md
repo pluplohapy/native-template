@@ -1,5 +1,33 @@
 # Лабораторная работа № 4. Нативные библиотеки
 
+## Решение
+
+Для запуска нужны JDK 25 и Clang. Команда `./gradlew test run` собирает тестовую библиотеку, запускает JUnit и демонстрацию.
+
+Публичный API: [Native.load(String library, Class<T> api)](src/main/java/org/example/Native.java) и [@NativeName](src/main/java/org/example/NativeName.java). Первый аргумент задает имя библиотеки для системного загрузчика или путь к файлу. Второй задает Java-интерфейс. Например, чтобы добавить вызов `half`, достаточно объявить его в интерфейсе:
+
+```java
+interface Example {
+    float half(float value);
+
+    @NativeName("ascii_length")
+    long length(String text);
+}
+
+Example example = Native.load(System.getProperty("example.library"), Example.class);
+example.half(-2.5f);      // -1.25f
+example.length("Hello");  // 5L
+```
+
+При загрузке `Native` обходит абстрактные методы, включая унаследованные. [NativeFunction](src/main/java/org/example/NativeFunction.java) строит для каждого метода `FunctionDescriptor`, ищет символ по имени метода или по `@NativeName` и создает `MethodHandle`. Прокси хранит эти привязки отдельно для каждой библиотеки и повторно использует их при вызовах. Методы `default`, `equals`, `hashCode` и `toString` выполняются в Java.
+
+- `int` и `long` соответствуют `int32_t` и `int64_t`, `float` и `double` сохраняют свой тип. `void` допустим только как результат.
+- `String` принимается только как аргумент `const char *`. Для каждого вызова со строками создается временная арена. Она хранит ASCII-байты с завершающим нулем до возврата функции. Сохранять указатель для дальнейшего использования нельзя.
+- Ошибки загрузки библиотеки, отсутствующие символы и неподдерживаемые типы приводят к `IllegalArgumentException` при `load`. Строки с нулевым символом, символами вне ASCII и `null` отклоняются до вызова функции.
+- Сигнатуру и ABI проверяет автор интерфейса. По адресу символа нельзя узнать типы аргументов. Ошибка может привести к падению JVM. Возврат строк, структуры и функции с переменным числом аргументов не поддерживаются.
+
+[Тесты API](src/test/java/org/example/NativeTest.java) вызывают библиотеку из шаблона и системные функции macOS или Linux с glibc.
+
 ## Цель
 
 Познакомиться с механизмами взаимодействия Java с нативным кодом, Foreign Function & Memory API (FFM) и динамическим связыванием функций. Спроектировать библиотеку, позволяющую вызывать нативные функции через обычные Java-интерфейсы.
@@ -175,13 +203,12 @@ library.length("");      // 0L
 ./gradlew run
 ```
 
-В [Main.java](src/main/java/org/example/Main.java) сигнатура одной функции задана вручную. Программа загружает библиотеку, находит символ `calculate`, создаёт `MethodHandle` и выводит результат вычисления `a + b * c`.
+В [Main.java](src/main/java/org/example/Main.java) интерфейс `ExampleLibrary` описывает функции `calculate` и `ascii_length`. Программа вызывает обе через `Native.load` без ручного описания сигнатур.
 
 ```text
 calculate(2, 3.5, 4.0f) = 16.0
+length("Hello") = 5
 ```
-
-В своём решении определяйте сигнатуру автоматически по методу Java-интерфейса.
 
 | Функция в шаблоне | Что проверить |
 |---|---|
